@@ -26,43 +26,40 @@ jobs:
 
       - name: Prepare source directory
         run: |
-          if [ -f "module.prop" ] || [ -f "build.sh" ] || [ -f "gradlew" ]; then
-            echo "Sử dụng trực tiếp mã nguồn của repo hiện tại..."
-            mkdir -p build-dir
+          mkdir -p build-dir
+          if [ -f "build.sh" ]; then
             cp -r * build-dir/ || true
           else
-            echo "Clone từ zombienerd8000/voLTE-exynos..."
             git clone -b master --recursive https://github.com build-dir
           fi
 
-      - name: Patch Android 13 config to Android 17
+      - name: Patch Android 13 config to Android 17 & Remove ADB check
         working-directory: ./build-dir
         run: |
+          # Nâng targetSdk lên Android 17 (API 37)
           find . -type f \( -name "AndroidManifest.xml" -o -name "build.gradle*" \) -exec sed -i -E \
             -e 's/targetSdkVersion="[0-9]+"/targetSdkVersion="37"/g' \
             -e 's/compileSdkVersion [0-9]+/compileSdkVersion 37/g' \
-            -e 's/targetSdkVersion [0-9]+/targetSdkVersion 37/g' \
-            -e 's/compileSdk = [0-9]+/compileSdk = 37/g' \
-            -e 's/targetSdk = [0-9]+/targetSdk = 37/g' {} +
+            -e 's/targetSdkVersion [0-9]+/targetSdkVersion 37/g' {} +
+
+          # Cắt bỏ phần kiểm tra và cài đặt qua ADB trong build.sh
+          if [ -f "build.sh" ]; then
+            sed -i '/Checking device/,$d' build.sh
+            echo 'echo "Build offline xong, bo qua buoc ADB!"' >> build.sh
+          fi
 
       - name: Build IMS Package
         working-directory: ./build-dir
         run: |
-          chmod +x *.sh || true
-          if [ -f "build.sh" ]; then
-            ./build.sh
-          elif [ -f "gradlew" ]; then
-            chmod +x gradlew
-            ./gradlew assembleRelease
-          else
-            echo "Đóng gói trực tiếp module Magisk/KernelSU cho Android 17..."
-            zip -r ../Exynos-VoLTE-IMS-A17.zip . -x "*.git*" "build-dir*"
-          fi
+          chmod +x build.sh
+          ./build.sh
+          zip -r ../Exynos-VoLTE-IMS-Android17.zip . -x "*.git*"
 
       - name: Collect Output Artifacts
         run: |
           mkdir -p release-files
-          find . -maxdepth 4 -type f \( -name "*.zip" -o -name "*.apk" \) -exec cp {} release-files/ \;
+          cp Exynos-VoLTE-IMS-Android17.zip release-files/
+          find build-dir -type f \( -name "*.apk" -o -name "*.jar" -o -name "*.dex" \) -exec cp {} release-files/ \;
           ls -lh release-files/
 
       - name: Upload Build Artifacts
